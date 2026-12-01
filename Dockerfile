@@ -5,7 +5,7 @@
 # with that name", so we alias the digest-pinned image to a stage name here and
 # COPY from the alias. Keep this pin in sync with astral-sh/setup-uv in
 # .github/workflows/*.yml when bumping.
-FROM ghcr.io/astral-sh/uv:0.12.9@sha256:8b940d3a9d65bed080436972241af2e21c84b5e8c9193f7014ed71479ee795ff AS uv
+FROM ghcr.io/astral-sh/uv:0.13.12@sha256:9a080616fc96583cc7014041433121eec66b0e00d255a25b4d9ba81397716fbb AS uv
 
 # ── Builder ───────────────────────────────────────────────────────────────────
 FROM ubuntu@sha256:cd21a4f68a617580279d4b091cb18e3af9fa8a87500665f0ae5f7f757d17d367 AS builder
