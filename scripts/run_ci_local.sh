@@ -175,6 +175,11 @@ run_lint() {
         yamllint -d relaxed .github/
         conan profile detect --exist-ok
         conan install . --build=missing -s build_type=Debug --output-folder build/debug
+        # run_in_container exports GIT_DIR/GIT_WORK_TREE so git-aware steps work
+        # from a submodule checkout. CMake's FetchContent clone refuses to run
+        # with a work tree already set ("working tree already exists"), so clear
+        # them for the configure/build step.
+        unset GIT_DIR GIT_WORK_TREE
         cmake --preset debug -DNestor_ENABLE_CLANG_TIDY=ON
         cmake --build --preset debug
         mapfile -t cpp_files < <(find src -name "*.cpp" | head -5)
