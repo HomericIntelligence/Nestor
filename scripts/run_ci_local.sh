@@ -102,6 +102,7 @@ resolve_image() {
 run_in_container() {
     local cmd=("$@")
     local engine_flags=()
+    local git_flags=()
 
     if [ "${CONTAINER_ENGINE}" = "podman" ]; then
         # --userns=keep-id:uid=1000,gid=1000 maps the container's ci user (uid 1000) to the
@@ -130,8 +131,29 @@ run_in_container() {
         engine_flags+=(-e CONAN_AUDIT_PROVIDER_TOKEN="${CONAN_AUDIT_PROVIDER_TOKEN}")
     fi
 
-    "${CONTAINER_ENGINE}" run --rm \
+    # Submodule checkouts store `.git` as a *file* holding a relative gitdir
+    # ("gitdir: ../../.git/modules/<name>"). Mounting only the work tree at
+    # /workspace leaves that path dangling outside the mount, so every git
+    # invocation inside the container dies with "fatal: not a git repository"
+    # (exit 128) — which breaks steps that enumerate tracked files.
+    # Mount the resolved gitdir and point git at it explicitly.
+    if [ -f "${PROJECT_ROOT}/.git" ]; then
+        local real_gitdir
+        real_gitdir="$(cd "${PROJECT_ROOT}" && cd "$(git rev-parse --git-dir)" && pwd)"
+        git_flags+=(
+            --volume "${real_gitdir}:/gitdir:Z"
+            --env GIT_DIR=/gitdir
+            --env GIT_WORK_TREE=/workspace
+        )
+    fi
+
+    # `-i` keeps stdin attached. Without it conan runs Debug source builds
+    # (conancenter ships no Debug binaries) with an unusable stdin, and
+    # libcurl's autotools configure dies at "cat: -: No such file or
+    # directory" while writing config.status.
+    "${CONTAINER_ENGINE}" run --rm -i \
         "${engine_flags[@]}" \
+        "${git_flags[@]}" \
         --volume "${PROJECT_ROOT}:/workspace:Z" \
         --workdir /workspace \
         "${CI_IMAGE}" \
@@ -153,6 +175,11 @@ run_lint() {
         yamllint -d relaxed .github/
         conan profile detect --exist-ok
         conan install . --build=missing -s build_type=Debug --output-folder build/debug
+        # run_in_container exports GIT_DIR/GIT_WORK_TREE so git-aware steps work
+        # from a submodule checkout. The FetchContent clone in CMake refuses to
+        # run with a work tree already set ("working tree already exists"), so
+        # clear them for the configure/build step.
+        unset GIT_DIR GIT_WORK_TREE
         cmake --preset debug -DNestor_ENABLE_CLANG_TIDY=ON
         cmake --build --preset debug
         mapfile -t cpp_files < <(find src -name "*.cpp" | head -5)
