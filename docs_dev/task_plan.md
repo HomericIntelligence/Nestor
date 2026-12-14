@@ -14,15 +14,24 @@ Produce a repository-grounded implementation plan for GitHub issue #130 without 
 ## Key Questions
 
 - How are certificate and key paths represented and consumed after `TlsConfig::from_env`?
-- Does the repository already establish an allowed TLS/config directory or filesystem-validation pattern?
-- Which failure modes (relative paths, `..`, symlinks, non-regular files, unreadable files) must be covered?
+- Does the repository already establish an allowed TLS/config directory or filesystem-validation
+  pattern?
+- Which failure modes (relative paths, `..`, symlinks, non-regular files, unreadable files) must be
+  covered?
 - Which focused test filters and repository wrappers provide runnable acceptance evidence?
 
 ## Decisions
 
-- Preserve the existing deployment contract: certificate and key environment variables may name files anywhere the process operator can access; do not add an undocumented base-directory variable or hard-coded directory.
-- Normalize each non-empty input with `std::filesystem::weakly_canonical` using the `std::error_code` overload, require the resolved target to be a regular file, probe readability only through the resolved path, and return the resolved path to `SSLServer`.
-- Add a narrowly scoped `// codeql[cpp/path-injection]` suppression at the remaining `ifstream` sink because CodeQL intentionally treats all environment variables as tainted while this API treats them as trusted process-operator configuration. Keep the runtime validation even though the trust boundary is documented.
+- Preserve the existing deployment contract: certificate and key environment variables may name
+  files anywhere the process operator can access; do not add an undocumented base-directory variable
+  or hard-coded directory.
+- Normalize each non-empty input with `std::filesystem::weakly_canonical` using the
+  `std::error_code` overload, require the resolved target to be a regular file, probe readability
+  only through the resolved path, and return the resolved path to `SSLServer`.
+- Add a narrowly scoped `// codeql[cpp/path-injection]` suppression at the remaining `ifstream` sink
+  because CodeQL intentionally treats all environment variables as tainted while this API treats
+  them as trusted process-operator configuration. Keep the runtime validation even though the trust
+  boundary is documented.
 - Extend `test/src/test_tls_config.cpp`; do not create a redundant test target or file.
 
 ## Errors Encountered
