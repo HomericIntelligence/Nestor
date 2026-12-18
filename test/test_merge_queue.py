@@ -49,6 +49,15 @@ REQUIRED_WORKFLOW_TRIGGERS = {
         "push": {"branches": ["main"], "tags": ["v*.*.*"]},
         "pull_request": {"branches": ["main"]},
         "merge_group": {"types": ["checks_requested"]},
+        "workflow_dispatch": {
+            "inputs": {
+                "tag": {
+                    "description": "Existing version tag to release (e.g. v0.1.0)",
+                    "required": True,
+                    "type": "string",
+                }
+            }
+        },
     },
     "static-analysis.yml": {
         "push": {"branches": ["main"]},
@@ -558,8 +567,13 @@ class MergeQueueReadinessTests(unittest.TestCase):
         login = named_step(workflow, "build", "Log in to GHCR")
         publish = named_step(workflow, "build", "Build and (conditionally) push")
 
-        self.assertEqual(login["if"], "github.event_name == 'push'")
-        self.assertEqual(publish["with"]["push"], "${{ github.event_name == 'push' }}")
+        expected_publish_condition = (
+            "github.event_name == 'push' || github.event_name == 'workflow_dispatch'"
+        )
+        self.assertEqual(login["if"], expected_publish_condition)
+        self.assertEqual(
+            publish["with"]["push"], "${{ " + expected_publish_condition + " }}"
+        )
         self.assertEqual(
             workflow["permissions"], {"contents": "read", "packages": "write"}
         )
