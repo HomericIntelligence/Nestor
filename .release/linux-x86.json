@@ -25,7 +25,7 @@
       "image": "ghcr.io/homericintelligence/nestor",
       "dockerfile": "Dockerfile",
       "context": ".",
-      "smoke": "set -euo pipefail; test \"$(docker image inspect --format '{{.Os}}/{{.Architecture}}' \"$RELEASE_IMAGE\")\" = linux/amd64; cleanup() { if [ -n \"${cid:-}\" ]; then docker rm -f \"$cid\" >/dev/null 2>&1 || :; fi; }; trap cleanup EXIT; cid=$(docker run -d -e NATS_URL=nats://invalid.local:4222 -e NESTOR_AUTH_TOKEN=ci-smoke-only-token -e NESTOR_BIND_ADDR=0.0.0.0 -p 18081:8081 \"$RELEASE_IMAGE\"); ok=0; for i in $(seq 1 30); do if curl -fsS -H \"Authorization: Bearer ci-smoke-only-token\" http://127.0.0.1:18081/v1/health >/dev/null; then ok=1; break; fi; sleep 1; done; if [ \"$ok\" -ne 1 ]; then docker logs \"$cid\"; exit 1; fi",
+      "smoke": "bash scripts/release/smoke_image.sh",
       "sbom": true,
       "moving_tags": [
         "latest"
