@@ -22,7 +22,7 @@
       "profile": "oci",
       "runner": "ubuntu-24.04",
       "timeout_minutes": 60,
-      "image": "ghcr.io/homericintelligence/nestor",
+      "image": "ghcr.io/homericintelligence/nestor-agent",
       "dockerfile": "Dockerfile",
       "context": ".",
       "smoke": "bash scripts/release/smoke_image.sh",
