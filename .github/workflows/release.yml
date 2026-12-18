@@ -1,0 +1,46 @@
+name: Release (Linux x86-64)
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags:
+      - 'v*.*.*'
+
+concurrency:
+  group: linux-x86-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+
+permissions:
+  contents: read
+
+jobs:
+  package-linux-x86:
+    name: package-linux-x86
+    if: github.ref_type != 'tag'
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@93be140aabf43125aadd76dcf2d1433fa560db98
+    with:
+      tooling_ref: 93be140aabf43125aadd76dcf2d1433fa560db98
+      config_path: .release/linux-x86.json
+      publish: false
+
+  release-linux-x86:
+    name: release-linux-x86
+    if: github.ref_type == 'tag'
+    permissions:
+      contents: write
+      packages: write
+      id-token: write
+      attestations: write
+    uses: HomericIntelligence/Proteus/.github/workflows/linux-x86-release.yml@93be140aabf43125aadd76dcf2d1433fa560db98
+    with:
+      tooling_ref: 93be140aabf43125aadd76dcf2d1433fa560db98
+      config_path: .release/linux-x86.json
+      publish: true
+      tag: ${{ github.ref_name }}

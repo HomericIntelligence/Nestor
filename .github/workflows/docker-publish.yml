@@ -1,9 +1,10 @@
 name: Docker Publish
 
 on:
+  # Version-tag releases move through release.yml (shared Proteus pipeline).
+  # This workflow retains PR/main required checks and development image builds.
   push:
     branches: [main]
-    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   merge_group:
