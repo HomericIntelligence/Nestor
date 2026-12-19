@@ -1,9 +1,10 @@
 name: Docker Publish
 
 on:
+  # Version-tag releases move through release.yml (shared Proteus pipeline).
+  # This workflow retains PR/main required checks and development image builds.
   push:
     branches: [main]
-    tags: ["v*.*.*"]
   pull_request:
     branches: [main]
   merge_group:
@@ -248,31 +249,4 @@ jobs:
           fi
           echo "release dry-run OK (no artifacts published)"
 
-  publish-release:
-    name: Publish GitHub Release
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    needs: [package]
-    if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || github.event_name == 'workflow_dispatch'
-    permissions:
-      contents: write
-    steps:
-      - name: Download package artifact
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333  # v8.0.2
-        with:
-          name: nestor-image-amd64
 
-      - name: Generate SHA256 checksum
-        run: |
-          set -euo pipefail
-          tar=$(ls nestor-*-amd64.tar)
-          sha256sum "$tar" > "$tar.sha256"
-
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64  # v3.0.3
-        with:
-          files: |
-            nestor-*-amd64.tar
-            nestor-*-amd64.tar.sha256
-          generate_release_notes: true
-          tag_name: ${{ env.RELEASE_TAG }}

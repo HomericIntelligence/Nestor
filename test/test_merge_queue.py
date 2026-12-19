@@ -46,7 +46,9 @@ REQUIRED_WORKFLOW_TRIGGERS = {
         "merge_group": {"types": ["checks_requested"]},
     },
     "docker-publish.yml": {
-        "push": {"branches": ["main"], "tags": ["v*.*.*"]},
+        # Version tags publish through release.yml (shared Proteus pipeline);
+        # this required-context producer keeps PR/main and dispatch triggers.
+        "push": {"branches": ["main"]},
         "pull_request": {"branches": ["main"]},
         "merge_group": {"types": ["checks_requested"]},
         "workflow_dispatch": {

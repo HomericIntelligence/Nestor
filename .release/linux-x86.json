@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "repository": "HomericIntelligence/Nestor",
+  "description": "Nestor service container image for linux/amd64 with clean-install health smoke",
+  "version": {
+    "tag_pattern": "^v[0-9]+\\.[0-9]+\\.[0-9]+$",
+    "sources": [
+      {
+        "type": "regex",
+        "path": "CMakeLists.txt",
+        "pattern": "(?s)project\\(\\s*Nestor\\s+VERSION\\s+([0-9]+\\.[0-9]+\\.[0-9]+)"
+      }
+    ]
+  },
+  "notes": {
+    "mode": "changelog",
+    "path": "CHANGELOG.md"
+  },
+  "components": [
+    {
+      "name": "container-image",
+      "profile": "oci",
+      "runner": "ubuntu-24.04",
+      "timeout_minutes": 60,
+      "image": "ghcr.io/homericintelligence/nestor-agent",
+      "dockerfile": "Dockerfile",
+      "context": ".",
+      "smoke": "bash scripts/release/smoke_image.sh",
+      "sbom": true,
+      "moving_tags": [
+        "latest"
+      ],
+      "publish": [
+        "github"
+      ]
+    }
+  ]
+}
