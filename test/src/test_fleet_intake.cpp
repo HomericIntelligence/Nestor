@@ -37,17 +37,24 @@ class FixtureIntakeRepository final : public IntakeRepository {
     std::lock_guard lock(mutex);
     return work_issues;
   }
-  json create_issue(const std::string& repo, const std::string& title,
-                    const std::string& body) override {
+  json create_issue(const std::string& repo, const std::string& title, const std::string& body,
+                    const std::string& label, const std::string& assignee) override {
     std::lock_guard lock(mutex);
     ++create_calls;
     EXPECT_TRUE(record.has_value());
     EXPECT_EQ(record->document.at("phase"), "creating");
+    created_label = label;
+    created_assignee = assignee;
     auto issue = json{
         {"number", 42},
         {"title", title},
         {"body", body},
         {"html_url", "https://github.com/" + (url_repo.empty() ? repo : url_repo) + "/issues/42"}};
+    if (!label.empty()) {
+      issue["labels"] = confirm_issue_label ? json::array({label}) : json::array();
+      issue["assignees"] =
+          confirm_issue_assignee ? json::array({{{"login", assignee}}}) : json::array();
+    }
     if (create_commits) work_issues.push_back(issue);
     if (lose_create_ack) throw IntakeError("issue_create_unconfirmed", 503);
     return issue;
@@ -62,6 +69,10 @@ class FixtureIntakeRepository final : public IntakeRepository {
   int cas_conflicts = 0;
   std::shared_ptr<std::barrier<>> read_barrier;
   std::string url_repo;
+  std::string created_label;
+  std::string created_assignee;
+  bool confirm_issue_label = true;
+  bool confirm_issue_assignee = true;
   bool fail_write = false;
   bool create_commits = true;
   bool lose_create_ack = false;
@@ -200,6 +211,48 @@ TEST(FleetIntake, LostFinalRecordWriteRetriesThroughIssueReconciliation) {
   FleetIntake restarted(repo);
   EXPECT_EQ(restarted.submit(intake_request())["phase"], "created");
   EXPECT_EQ(repo->create_calls, 1);
+}
+
+TEST(FleetIntake, FactoryHandoffAssignsIssueAndAppliesResearchStateLabel) {
+  auto repo = std::make_shared<FixtureIntakeRepository>();
+  FleetIntake intake(repo, {"factory-bot", "", {"Homeric/Work"}});
+  const auto result = intake.submit(intake_request());
+  EXPECT_EQ(result.at("phase"), "created");
+  EXPECT_EQ(repo->created_label, "state:needs-research");
+  EXPECT_EQ(repo->created_assignee, "factory-bot");
+  EXPECT_EQ(repo->create_calls, 1);
+}
+
+TEST(FleetIntake, FactoryHandoffRejectsUnlistedRepositoryBeforeDurableWrites) {
+  auto repo = std::make_shared<FixtureIntakeRepository>();
+  FleetIntake intake(repo, {"factory-bot", "state:needs-research", {"other/repo"}});
+  EXPECT_THROW(intake.submit(intake_request()), IntakeError);
+  EXPECT_EQ(repo->write_attempts, 0);
+  EXPECT_EQ(repo->create_calls, 0);
+}
+
+TEST(FleetIntake, FactoryHandoffRequiresIssueLabelAndAssigneeConfirmation) {
+  auto missing_label = std::make_shared<FixtureIntakeRepository>();
+  missing_label->confirm_issue_label = false;
+  FleetIntake first(missing_label, {"factory-bot", "state:needs-research", {"homeric/work"}});
+  EXPECT_THROW(first.submit(intake_request()), IntakeError);
+  EXPECT_EQ(missing_label->create_calls, 1);
+
+  auto missing_assignee = std::make_shared<FixtureIntakeRepository>();
+  missing_assignee->confirm_issue_assignee = false;
+  FleetIntake second(missing_assignee, {"factory-bot", "state:needs-research", {"homeric/work"}});
+  EXPECT_THROW(second.submit(intake_request()), IntakeError);
+  EXPECT_EQ(missing_assignee->create_calls, 1);
+}
+
+TEST(FleetIntake, FactoryHandoffConfigurationRequiresValidAssigneeLabelAndAllowlist) {
+  auto repo = std::make_shared<FixtureIntakeRepository>();
+  EXPECT_THROW(FleetIntake(repo, {"", "state:needs-research", {}}), IntakeError);
+  EXPECT_THROW(FleetIntake(repo, {"factory-bot", "", {}}), IntakeError);
+  EXPECT_THROW(FleetIntake(repo, {"bad assignee", "", {"homeric/work"}}), IntakeError);
+  EXPECT_THROW(FleetIntake(repo, {"-bad", "", {"homeric/work"}}), IntakeError);
+  EXPECT_THROW(FleetIntake(repo, {"factory-bot", "state:plan-go", {"homeric/work"}}), IntakeError);
+  EXPECT_THROW(FleetIntake(repo, {"factory-bot", "", {"bad repo"}}), IntakeError);
 }
 
 TEST(FleetIntakeRoutes, UsesAuthenticatedCanonicalIntakeService) {

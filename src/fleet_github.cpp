@@ -118,8 +118,11 @@ std::unique_ptr<FleetIntake> configure_fleet_intake(const GitHubIntakeConfig& co
   require(
       required_authentication && !config.state_repository.empty() && !config.state_branch.empty(),
       "fleet_intake_configuration_invalid");
+  FactoryIntakeConfig factory{config.factory_assignee, config.factory_label,
+                              config.factory_repositories};
   return std::make_unique<FleetIntake>(
-      std::make_shared<GitHubIntakeRepository>(config, github_intake_request(token)));
+      std::make_shared<GitHubIntakeRepository>(config, github_intake_request(token)),
+      std::move(factory));
 }
 
 GitHubIntakeRepository::GitHubIntakeRepository(GitHubIntakeConfig config, IntakeHttpRequest request)
@@ -222,10 +225,16 @@ std::vector<json> GitHubIntakeRepository::issues(const std::string& repo) {
 }
 
 json GitHubIntakeRepository::create_issue(const std::string& repo, const std::string& title,
-                                          const std::string& body) {
+                                          const std::string& body, const std::string& label,
+                                          const std::string& assignee) {
   repository_name(repo);
-  const auto response =
-      request_("POST", "/repos/" + repo + "/issues", {{"title", title}, {"body", body}});
+  require(label.empty() == assignee.empty(), "github_issue_assignment_invalid", 400);
+  json payload = {{"title", title}, {"body", body}};
+  if (!label.empty()) {
+    payload["labels"] = json::array({label});
+    payload["assignees"] = json::array({assignee});
+  }
+  const auto response = request_("POST", "/repos/" + repo + "/issues", payload);
   require(response.status == 201 && response.body.is_object(), "github_issue_create_unconfirmed");
   return response.body;
 }

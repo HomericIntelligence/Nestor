@@ -16,6 +16,9 @@ Fleet intake is disabled by default. Set all of the following on the backend:
 | `GITHUB_TOKEN` | Backend credential with state Contents read/write and work issue read/write permission |
 | `NESTOR_AUTH_MODE` | `required` |
 | `NESTOR_AUTH_TOKEN` | Existing Nestor bearer credential |
+| `NESTOR_FLEET_FACTORY_ASSIGNEE` | Optional factory identity assigned to created work issues |
+| `NESTOR_FLEET_FACTORY_STATE_LABEL` | Optional entry label; defaults to `state:needs-research` |
+| `NESTOR_FLEET_FACTORY_REPOSITORIES` | Comma-separated allowlist of lower-case `owner/repository` values; required when a factory assignee is configured |
 
 Partial configuration, invalid values, missing GitHub credentials, or disabled
 HTTP authentication fail startup before NATS attachment. With both Fleet settings
@@ -34,6 +37,14 @@ private reverse proxy as described in the existing deployment documentation.
   "body": "Publishable requirements and context for the research issue."
 }
 ```
+
+For factory handoff, configure the factory assignee and repository allowlist
+together. The intake request keeps exactly the same five fields: the service
+creates the work issue with the `state:needs-research` label and the configured
+factory assignee, and refuses a `workRepository` outside the allowlist before
+writing durable intent. Created or reconciled issues must confirm both the
+state label and the assignee in GitHub readback. With all three factory settings
+absent, the service keeps the earlier title/body-only issue behavior.
 
 The caller retains the same `intakeId` and exact requirements for every retry.
 IDs contain 8–64 lower-case ASCII letters, digits, `_`, or `-`, beginning with a

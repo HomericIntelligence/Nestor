@@ -44,14 +44,76 @@ bool timestamp(const json& value) {
                                      "([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]Z"));
 }
 
+std::string canonical_repository(std::string value) {
+  std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
+    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
+  });
+  require(std::regex_match(value, std::regex("[a-z0-9_-]+/[a-z0-9_.-]+")) && value.size() <= 200 &&
+              value.find("..") == std::string::npos,
+          "invalid_work_repository", 400);
+  return value;
+}
+
 std::string repository_name(std::string value) {
   require(std::regex_match(value, std::regex("[A-Za-z0-9_-]+/[A-Za-z0-9_.-]+")) &&
               value.size() <= 200 && value.find("..") == std::string::npos,
           "invalid_work_repository", 400);
-  std::transform(value.begin(), value.end(), value.begin(), [](unsigned char c) {
-    return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
+  return canonical_repository(std::move(value));
+}
+
+bool valid_assignee(const std::string& value) {
+  if (value.empty() || value.size() > 39 || value.front() == '-' || value.back() == '-' ||
+      value.find("--") != std::string::npos)
+    return false;
+  return std::all_of(value.begin(), value.end(), [](unsigned char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-';
   });
-  return value;
+}
+
+FactoryIntakeConfig normalize_factory_config(FactoryIntakeConfig config) {
+  const bool configured =
+      !config.assignee.empty() || !config.label.empty() || !config.allowed_repositories.empty();
+  if (!configured) return {};
+  require(valid_assignee(config.assignee) && !config.allowed_repositories.empty(),
+          "fleet_factory_configuration_invalid", 503);
+  if (config.label.empty()) config.label = "state:needs-research";
+  require(config.label == "state:needs-research", "fleet_factory_configuration_invalid", 503);
+  std::vector<std::string> repositories;
+  for (const auto& raw : config.allowed_repositories) {
+    const auto start = raw.find_first_not_of(" \t");
+    const auto end = raw.find_last_not_of(" \t");
+    require(start != std::string::npos, "fleet_factory_configuration_invalid", 503);
+    auto canonical = raw.substr(start, end - start + 1);
+    std::transform(canonical.begin(), canonical.end(), canonical.begin(), [](unsigned char c) {
+      return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : static_cast<char>(c);
+    });
+    require(std::regex_match(canonical, std::regex("[a-z0-9_-]+/[a-z0-9_.-]+")) &&
+                canonical.size() <= 200 && canonical.find("..") == std::string::npos,
+            "fleet_factory_configuration_invalid", 503);
+    if (std::find(repositories.begin(), repositories.end(), canonical) == repositories.end())
+      repositories.push_back(std::move(canonical));
+  }
+  config.allowed_repositories = std::move(repositories);
+  return config;
+}
+
+std::set<std::string> named_values(const json& value, const char* field) {
+  if (!value.contains(field)) return {};
+  const auto& items = value[field];
+  require(items.is_array(), "intake_issue_conflict");
+  std::set<std::string> names;
+  for (const auto& item : items) {
+    if (item.is_string()) {
+      names.insert(item.get<std::string>());
+    } else {
+      require(item.is_object() && item.contains("name") && item["name"].is_string() ||
+                  item.is_object() && item.contains("login") && item["login"].is_string(),
+              "intake_issue_conflict");
+      const auto& name = item.contains("name") ? item["name"] : item["login"];
+      names.insert(name.get<std::string>());
+    }
+  }
+  return names;
 }
 
 void validate_record(const json& record, const std::string& id) {
@@ -112,11 +174,16 @@ void validate_record(const json& record, const std::string& id) {
 }
 
 json issue_reference(const json& issue, const std::string& repo, const std::string& title,
-                     const std::string& body) {
+                     const std::string& body, const std::string& label,
+                     const std::string& assignee) {
   require(issue.is_object() && !issue.contains("pull_request") && issue.contains("number") &&
               issue["number"].is_number_integer() && issue["number"].get<int64_t>() > 0 &&
               issue.value("title", "") == title && issue.value("body", "") == body,
           "intake_issue_conflict");
+  if (!label.empty())
+    require(named_values(issue, "labels").contains(label) &&
+                named_values(issue, "assignees").contains(assignee),
+            "intake_issue_conflict");
   const auto number = issue["number"].get<int64_t>();
   const auto url = "https://github.com/" + repo + "/issues/" + std::to_string(number);
   auto actual_url = issue.value("html_url", "");
@@ -128,8 +195,8 @@ json issue_reference(const json& issue, const std::string& repo, const std::stri
 }
 }  // namespace
 
-FleetIntake::FleetIntake(std::shared_ptr<IntakeRepository> repository)
-    : repository_(std::move(repository)) {}
+FleetIntake::FleetIntake(std::shared_ptr<IntakeRepository> repository, FactoryIntakeConfig factory)
+    : repository_(std::move(repository)), factory_(normalize_factory_config(std::move(factory))) {}
 
 json FleetIntake::submit(const json& request) {
   require(repository_ != nullptr, "fleet_intake_unavailable", 503);
@@ -143,6 +210,10 @@ json FleetIntake::submit(const json& request) {
           "invalid_intake_request", 400);
   const auto id = request["intakeId"].get<std::string>();
   const auto repo = repository_name(request["workRepository"].get<std::string>());
+  if (!factory_.allowed_repositories.empty() &&
+      std::find(factory_.allowed_repositories.begin(), factory_.allowed_repositories.end(), repo) ==
+          factory_.allowed_repositories.end())
+    throw IntakeError("repository_not_allowlisted", 400);
   const auto title = request["title"].get<std::string>();
   require(identifier(id) && !title.empty() && title.size() <= 256 &&
               request["body"].get_ref<const std::string&>().size() <= 60000,
@@ -187,7 +258,7 @@ json FleetIntake::submit(const json& request) {
     record = write(record->sha, creating);
     // No automatic retry is permitted after this boundary. A timeout does not
     // prove that GitHub rejected creation, or that this process has stopped.
-    issue = repository_->create_issue(repo, title, body);
+    issue = repository_->create_issue(repo, title, body, factory_.label, factory_.assignee);
   } else {
     std::vector<json> candidates;
     for (const auto& candidate : repository_->issues(repo)) {
@@ -199,7 +270,8 @@ json FleetIntake::submit(const json& request) {
                                                        : "intake_duplicate_issues");
     issue = candidates.front();
   }
-  const auto reference = issue_reference(issue, repo, title, body);
+  const auto reference =
+      issue_reference(issue, repo, title, body, factory_.label, factory_.assignee);
   auto created = record->document;
   created["phase"] = "created";
   created["issue"] = reference;
