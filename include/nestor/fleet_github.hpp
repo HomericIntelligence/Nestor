@@ -12,6 +12,9 @@ namespace nestor {
 struct GitHubIntakeConfig {
   std::string state_repository;
   std::string state_branch;
+  std::string factory_assignee;
+  std::string factory_label;
+  std::vector<std::string> factory_repositories;
 };
 
 struct IntakeHttpResponse {
@@ -38,8 +41,8 @@ class GitHubIntakeRepository final : public IntakeRepository {
   IntakeRecord replace(const std::string& id, const std::string& expected_sha,
                        const json& document) override;
   std::vector<json> issues(const std::string& repo) override;
-  json create_issue(const std::string& repo, const std::string& title,
-                    const std::string& body) override;
+  json create_issue(const std::string& repo, const std::string& title, const std::string& body,
+                    const std::string& label, const std::string& assignee) override;
 
  private:
   void verify_namespace();

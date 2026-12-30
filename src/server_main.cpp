@@ -16,6 +16,7 @@
 #include <exception>
 #include <iostream>
 #include <memory>
+#include <sstream>
 #include <string>
 #include <unistd.h>
 
@@ -95,8 +96,14 @@ int main() {
   };
   std::unique_ptr<nestor::FleetIntake> intake;
   try {
+    std::vector<std::string> factory_repositories;
+    std::stringstream repositories(environment("NESTOR_FLEET_FACTORY_REPOSITORIES"));
+    std::string repository;
+    while (std::getline(repositories, repository, ',')) factory_repositories.push_back(repository);
     intake = nestor::configure_fleet_intake(
-        {environment("NESTOR_FLEET_STATE_REPOSITORY"), environment("NESTOR_FLEET_STATE_BRANCH")},
+        {environment("NESTOR_FLEET_STATE_REPOSITORY"), environment("NESTOR_FLEET_STATE_BRANCH"),
+         environment("NESTOR_FLEET_FACTORY_ASSIGNEE"),
+         environment("NESTOR_FLEET_FACTORY_STATE_LABEL"), std::move(factory_repositories)},
         environment("GITHUB_TOKEN"), auth_cfg->mode == nestor::AuthMode::Required);
   } catch (const nestor::IntakeError& error) {
     std::cerr << "[main] Fleet intake configuration rejected: " << error.what() << "\n";

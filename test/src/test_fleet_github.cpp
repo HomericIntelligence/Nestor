@@ -66,7 +66,10 @@ struct HttpFixture {
     if (method == "POST" && target == "/repos/homeric/work/issues") {
       ++post_count;
       if (lose_issue_response) throw IntakeError("github_transport_unconfirmed", 503);
-      return {201, {{"number", 42}, {"title", body.at("title")}, {"body", body.at("body")}}};
+      json issue = {{"number", 42}, {"title", body.at("title")}, {"body", body.at("body")}};
+      if (body.contains("labels")) issue["labels"] = json::array();
+      if (body.contains("assignees")) issue["assignees"] = json::array();
+      return {201, issue};
     }
     throw IntakeError("unexpected_fixture_request", 503);
   }
@@ -139,8 +142,25 @@ TEST(FleetGitHub, IssueCreationMakesOneTransportAttempt) {
   HttpFixture fixture;
   fixture.lose_issue_response = true;
   GitHubIntakeRepository repo(config(), std::ref(fixture));
-  EXPECT_THROW(repo.create_issue("homeric/work", "Title", "Body"), IntakeError);
+  EXPECT_THROW(repo.create_issue("homeric/work", "Title", "Body", "", ""), IntakeError);
   EXPECT_EQ(fixture.post_count, 1);
+}
+
+TEST(FleetGitHub, FactoryIssueCreationIncludesLabelAndAssignee) {
+  HttpFixture fixture;
+  GitHubIntakeRepository repo(config(), std::ref(fixture));
+  repo.create_issue("homeric/work", "Title", "Body", "state:needs-research", "factory-bot");
+  bool observed_send = false;
+  for (const auto& request : fixture.requests) {
+    if (request["method"] == "POST") {
+      observed_send = true;
+      EXPECT_EQ(request["body"]["labels"], json::array({"state:needs-research"}));
+      EXPECT_EQ(request["body"]["assignees"], json::array({"factory-bot"}));
+    }
+  }
+  EXPECT_TRUE(observed_send);
+  EXPECT_THROW(repo.create_issue("homeric/work", "Title", "Body", "state:needs-research", ""),
+               IntakeError);
 }
 
 class FleetGitHubTransport : public ::testing::Test {
@@ -213,6 +233,10 @@ TEST(FleetGitHubConfiguration, ExplicitCompletePrivateConfigurationAndAuthAreReq
   EXPECT_THROW(configure_fleet_intake(config(), "fixture-credential", false), IntakeError);
   EXPECT_THROW(configure_fleet_intake(config(), "invalid\nheader", true), IntakeError);
   EXPECT_NE(configure_fleet_intake(config(), "fixture-credential", true), nullptr);
+  GitHubIntakeConfig factory{"private/state", "fleet-state", "factory-bot", "", {"homeric/work"}};
+  EXPECT_NE(configure_fleet_intake(factory, "fixture-credential", true), nullptr);
+  GitHubIntakeConfig incomplete{"private/state", "fleet-state", "factory-bot", "", {}};
+  EXPECT_THROW(configure_fleet_intake(incomplete, "fixture-credential", true), IntakeError);
 }
 // A controlled transport boundary: the real pinned serializer receives the
 // same retry callback twice. No DNS, TLS failure, or external service is used.
@@ -341,12 +365,12 @@ class SerializedIntakeRepository final : public IntakeRepository {
     }
     return result;
   }
-  json create_issue(const std::string& repo, const std::string& title,
-                    const std::string& body) override {
+  json create_issue(const std::string& repo, const std::string& title, const std::string& body,
+                    const std::string& label, const std::string& assignee) override {
     EXPECT_TRUE(record.has_value());
     if (!record || record->document["phase"] != "creating")
       throw IntakeError("fixture_missing_creation_intent", 503);
-    return github_.create_issue(repo, title, body);
+    return github_.create_issue(repo, title, body, label, assignee);
   }
   std::optional<IntakeRecord> record;
 
